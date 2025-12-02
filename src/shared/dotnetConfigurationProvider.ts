@@ -39,12 +39,12 @@ const fileToken = '${file}';
  * @param folderPath The current workspace folder
  * @returns A fully resolved path to the .csproj
  */
-function resolveVariableTokens(projectPath: string, folderPath: string): string {
+function resolveVariableTokens(projectPath: string, folderPath: string | undefined): string {
     if (projectPath === fileToken) {
         return vscode.window.activeTextEditor?.document.fileName ?? projectPath;
     }
 
-    if (projectPath.startsWith(workspaceFolderToken)) {
+    if (folderPath !== undefined && projectPath.startsWith(workspaceFolderToken)) {
         const relativeProjectPath: string = projectPath.substring(workspaceFolderToken.length);
 
         // Keep the path separators consistent
@@ -95,53 +95,50 @@ export class DotnetConfigurationResolver implements vscode.DebugConfigurationPro
         }
 
         let projectPath: string | undefined = debugConfiguration.projectPath;
-        if (folder) {
-            if (projectPath) {
-                projectPath = resolveVariableTokens(projectPath, folder.uri.fsPath);
-            }
+        if (projectPath) {
+            projectPath = resolveVariableTokens(projectPath, folder?.uri.fsPath);
+        }
 
-            const dotnetDebugServiceProxy = await getServiceBroker()?.getProxy<IDotnetDebugConfigurationService>(
-                Descriptors.dotnetDebugConfigurationService
-            );
-            try {
-                if (dotnetDebugServiceProxy) {
-                    const result: IDotnetDebugConfigurationServiceResult =
-                        await dotnetDebugServiceProxy.resolveDebugConfigurationWithLaunchConfigurationService(
-                            projectPath,
-                            debugConfiguration,
-                            token
-                        );
-                    return this.resolveDotnetDebugConfigurationServiceResult(projectPath, result);
-                } else {
-                    throw new UnavaliableLaunchServiceError();
-                }
-            } catch (e) {
-                if (e instanceof UnavaliableLaunchServiceError) {
-                    if (!projectPath) {
-                        throw new LaunchServiceError(
-                            vscode.l10n.t("'{0}' was not provided in the debug configuration.", 'projectPath')
-                        );
-                    }
-
-                    return await this.resolveDebugConfigurationWithWorkspaceDebugInformationProvider(
-                        folder,
-                        projectPath
+        const dotnetDebugServiceProxy = await getServiceBroker()?.getProxy<IDotnetDebugConfigurationService>(
+            Descriptors.dotnetDebugConfigurationService
+        );
+        try {
+            if (dotnetDebugServiceProxy) {
+                const result: IDotnetDebugConfigurationServiceResult =
+                    await dotnetDebugServiceProxy.resolveDebugConfigurationWithLaunchConfigurationService(
+                        projectPath,
+                        debugConfiguration,
+                        token
                     );
-                } else if (e instanceof StopDebugLaunchServiceError) {
-                    return undefined;
-                } else {
-                    throw e;
-                }
-            } finally {
-                dotnetDebugServiceProxy?.dispose();
+                return this.resolveDotnetDebugConfigurationServiceResult(projectPath, result);
+            } else {
+                throw new UnavaliableLaunchServiceError();
             }
-        } else {
-            throw new Error(
-                vscode.l10n.t(
-                    "Can not find an opened workspace folder. Please open a folder before starting to debug with a '{0}' configuration'.",
-                    DotnetConfigurationResolver.dotnetType
-                )
-            );
+        } catch (e) {
+            if (e instanceof UnavaliableLaunchServiceError) {
+                if (!projectPath) {
+                    throw new LaunchServiceError(
+                        vscode.l10n.t("'{0}' was not provided in the debug configuration.", 'projectPath')
+                    );
+                }
+
+                if (!folder) {
+                    throw new Error(
+                        vscode.l10n.t(
+                            "Can not find an opened workspace folder. Please open a folder before starting to debug with a '{0}' configuration'.",
+                            DotnetConfigurationResolver.dotnetType
+                        )
+                    );
+                }
+
+                return await this.resolveDebugConfigurationWithWorkspaceDebugInformationProvider(folder, projectPath);
+            } else if (e instanceof StopDebugLaunchServiceError) {
+                return undefined;
+            } else {
+                throw e;
+            }
+        } finally {
+            dotnetDebugServiceProxy?.dispose();
         }
     }
 
